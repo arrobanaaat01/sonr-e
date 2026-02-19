@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SONRÍE Y MUÉVETE</title>
+
+<link rel="stylesheet" href="https://use.typekit.net/zen4txh.css">
+
+<style>
+body{
+  margin:0;
+  background:#000000;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+  overflow:hidden;
+}
+
+#cartel{
+  width:1000px;
+  height:650px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  align-items:center;
+  text-align:center;
+  position:relative;
+}
+
+.titulo, .subtitulo{
+  font-family:"comba", sans-serif;
+  font-weight:700;
+  text-transform:uppercase;
+}
+
+.titulo{
+  font-size:100px;
+  letter-spacing:6px;
+  color:hsl(189, 96%, 62%);
+}
+
+.subtitulo{
+  font-size:120px;
+  letter-spacing:10px;
+  color:#fa4820;
+}
+
+#wrapperStar{
+  position:relative;
+}
+
+#gif{
+  width:550px;
+  z-index:2;
+}
+
+#startBtn{
+  position:fixed;
+  bottom:20px;
+  right:20px;
+  padding:10px 14px;
+  border:none;
+  border-radius:10px;
+  cursor:pointer;
+  font-weight:700;
+  z-index:10001;
+}
+
+#fx{
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:10000;
+}
+
+/* TEXTO ONDA */
+.wave{
+  display:inline-block;
+  white-space:pre;
+}
+.wave-char{
+  display:inline-block;
+  animation:waveY 1.6s ease-in-out infinite;
+}
+@keyframes waveY{
+  0%,100%{ transform:translateY(0); }
+  50%{ transform:translateY(-14px); }
+}
+
+video, canvas.hidden { display:none; }
+</style>
+</head>
+
+<body>
+
+<div id="cartel">
+  <div class="titulo" id="topText">SONRÍE Y</div>
+  <img id="gif" src="estatico.gif">
+  <div class="subtitulo" id="bottomText">MUÉVETE</div>
+</div>
+
+<button id="startBtn">Iniciar</button>
+
+<canvas id="fx"></canvas>
+
+<audio id="audio" src="song.mp3"></audio>
+
+<video id="video" autoplay playsinline class="hidden"></video>
+<canvas id="canvasPrev" width="320" height="240" class="hidden"></canvas>
+<canvas id="canvasNow" width="320" height="240" class="hidden"></canvas>
+
+<script>
+/* ========= TEXTO EN ONDA ========= */
+function makeWave(el, baseDelay=0){
+  const text=el.textContent;
+  el.textContent="";
+  const wrapper=document.createElement("span");
+  wrapper.className="wave";
+
+  [...text].forEach((ch,i)=>{
+    const s=document.createElement("span");
+    s.className="wave-char";
+    s.textContent=ch===" "?"\u00A0":ch;
+    s.style.animationDelay=(baseDelay+i*0.06)+"s";
+    wrapper.appendChild(s);
+  });
+
+  el.appendChild(wrapper);
+}
+window.addEventListener("DOMContentLoaded",()=>{
+  makeWave(document.getElementById("topText"),0);
+  makeWave(document.getElementById("bottomText"),0.2);
+});
+
+/* ========= CÁMARA + MOVIMIENTO ========= */
+const gif=document.getElementById("gif");
+const audio=document.getElementById("audio");
+const video=document.getElementById("video");
+const canvasPrev=document.getElementById("canvasPrev");
+const canvasNow=document.getElementById("canvasNow");
+const startBtn=document.getElementById("startBtn");
+
+let activo=false;
+let sinMovimientoFrames=0;
+
+startBtn.onclick=async()=>{
+  const stream=await navigator.mediaDevices.getUserMedia({video:true});
+  video.srcObject=stream;
+  try{ await audio.play(); audio.pause(); audio.currentTime=0; }catch{}
+  detectarMovimiento();
+  startBtn.style.display="none";
+};
+
+function detectarMovimiento(){
+  const ctxPrev=canvasPrev.getContext("2d",{willReadFrequently:true});
+  const ctxNow=canvasNow.getContext("2d",{willReadFrequently:true});
+
+  ctxNow.drawImage(video,0,0,320,240);
+  const now=ctxNow.getImageData(0,0,320,240);
+  const prev=ctxPrev.getImageData(0,0,320,240);
+
+  let cambio=0;
+  for(let i=0;i<now.data.length;i+=4){
+    const diff=Math.abs(now.data[i]-prev.data[i])
+      +Math.abs(now.data[i+1]-prev.data[i+1])
+      +Math.abs(now.data[i+2]-prev.data[i+2]);
+    if(diff>40) cambio++;
+  }
+
+  ctxPrev.putImageData(now,0,0);
+
+  if(cambio>5000){
+    sinMovimientoFrames=0;
+    if(!activo) activar();
+  } else {
+    sinMovimientoFrames++;
+    if(sinMovimientoFrames>20 && activo) desactivar();
+  }
+
+  requestAnimationFrame(detectarMovimiento);
+}
+
+function activar(){
+  activo=true;
+  gif.src="baile.gif?t="+Date.now();
+  audio.currentTime=0;
+  audio.play();
+}
+function desactivar(){
+  activo=false;
+  gif.src="estatico.gif?t="+Date.now();
+  audio.pause();
+  audio.currentTime=0;
+}
+
+/* ========= PARTÍCULAS ========= */
+const fx=document.getElementById("fx");
+const ctx=fx.getContext("2d");
+
+function resize(){
+  fx.width=window.innerWidth;
+  fx.height=window.innerHeight;
+}
+resize();
+window.addEventListener("resize",resize);
+
+const particles=[];
+function rand(a,b){return a+Math.random()*(b-a);}
+
+function starPath(ctx,x,y,spikes,outerR,innerR){
+  let rot=Math.PI/2*3;
+  const step=Math.PI/spikes;
+  ctx.beginPath();
+  ctx.moveTo(x,y-outerR);
+  for(let i=0;i<spikes;i++){
+    ctx.lineTo(x+Math.cos(rot)*outerR,y+Math.sin(rot)*outerR);
+    rot+=step;
+    ctx.lineTo(x+Math.cos(rot)*innerR,y+Math.sin(rot)*innerR);
+    rot+=step;
+  }
+  ctx.closePath();
+}
+
+const colors=["#ff5a7a","#ffd400","#72ff5a","#5ad7ff","#b45aff","#ff8a3d"];
+
+/* ESPACIO: explosión desde centro */
+window.addEventListener("keydown",(e)=>{
+  if(e.code==="Space"){
+    e.preventDefault();
+    emitCenterStars();
+  }
+});
+
+function emitCenterStars(){
+  const cx=window.innerWidth/2;
+  const cy=window.innerHeight/2;
+  for(let i=0;i<25;i++){
+    const ang=rand(0,Math.PI*2);
+    const spd=rand(2,6);
+    particles.push({
+      x:cx,y:cy,
+      vx:Math.cos(ang)*spd,
+      vy:Math.sin(ang)*spd,
+      r:rand(4,8),
+      life:60,
+      color:colors[Math.floor(Math.random()*colors.length)]
+    });
+  }
+}
+
+/* NUEVO: lluvia continua desde arriba */
+setInterval(()=>{
+  particles.push({
+    x:rand(0,window.innerWidth),
+    y:-10,
+    vx:rand(-1,1),
+    vy:rand(4,6),
+    r:rand(6,10),
+    life:200,
+    color:colors[Math.floor(Math.random()*colors.length)]
+  });
+},150); // frecuencia de lluvia
+
+function animate(){
+  ctx.clearRect(0,0,fx.width,fx.height);
+
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.x+=p.vx;
+    p.y+=p.vy;
+    p.life--;
+
+    ctx.fillStyle=p.color;
+    starPath(ctx,p.x,p.y,5,p.r,p.r/2);
+    ctx.fill();
+
+    if(p.life<=0 || p.y>window.innerHeight+20){
+      particles.splice(i,1);
+    }
+  }
+
+  requestAnimationFrame(animate);
+}
+animate();
+
+</script>
+
+</body>
+</html>
